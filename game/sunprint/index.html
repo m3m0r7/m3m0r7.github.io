@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#83caff">
+  <meta name="description" content="動く太陽光を虫眼鏡で集め、紙に図形を切り抜く3Dゲーム。">
+  <title>SUNPRINT — 太陽で紙を切る</title>
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,700;0,900;1,1000&amp;family=Noto+Sans+JP:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css?v=15">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.167.1/build/three.module.js"}}</script>
+</head>
+<body>
+  <svg class="sky" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="none">
+    <defs>
+      <path id="cloud" d="M0 94Q4 64 48 69C48 32 88 20 111 33C144 -29 241 -2 240 55Q285 43 303 79Q332 77 346 94Z"/>
+    </defs>
+    <g fill="#fff" opacity=".44">
+      <use href="#cloud" transform="translate(-111 308) scale(.92 .75)"/>
+      <use href="#cloud" transform="translate(1188 130) scale(1.1 .67)"/>
+      <use href="#cloud" transform="translate(610 97) scale(.42 .25)"/>
+    </g>
+    <path fill="#fff" opacity=".5" d="M0 576Q114 544 184 677Q318 667 353 746Q448 709 535 792Q629 774 710 822Q794 721 915 759Q983 662 1130 715Q1170 563 1333 598Q1353 498 1440 476V900H0Z"/>
+    <path fill="#fff" d="M0 686Q88 626 169 756Q234 733 304 817Q403 797 452 860Q555 834 659 910H0M1440 666Q1331 640 1282 760Q1166 722 1113 827Q1029 803 957 895L876 910H1440Z"/>
+  </svg>
+  <div class="sun" aria-hidden="true"></div>
+  <header>
+    <a href="../../" aria-label="Sunprint ホームへ戻る"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="10" fill="currentColor"/><path d="M20 3v3m0 28v3M3 20h3m28 0h3M8 8l2 2m20 20 2 2M8 32l2-2m20-20 2-2" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Sunprint</a>
+    <svg id="daylight" viewBox="0 0 500 86" aria-label="東から西へ動く太陽と雲">
+      <path d="M42 53C180.67 22.5 319.33 22.5 458 53" stroke="white" stroke-width="2" stroke-dasharray="4 6" fill="none" opacity=".72"/>
+      <g id="solar-disc">
+        <circle r="31" fill="#fff2a6" opacity=".25"/>
+        <circle r="24" fill="none" stroke="#fffcc7" stroke-width="6" stroke-dasharray="2 7.425"/>
+        <circle r="20" fill="#ffe13f"/>
+      </g>
+      <g id="wind" fill="white"></g>
+      <g fill="currentColor" font-size="18" text-anchor="middle"><text x="10" y="61">東</text><text x="490" y="61">西</text></g>
+    </svg>
+    <span class="wallet"><i></i><strong id="wallet">0</strong><span class="sr-only">コイン</span></span>
+    <button id="shop-button" aria-label="レンズ"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>レンズ</span><small id="debug-badge" hidden>DEBUG</small></button>
+  </header>
+  <div id="debug-notice" role="status" hidden>デバッグモード　全解禁・コイン MAX</div>
+  <main>
+    <div id="scene-wrap">
+      <canvas id="game-canvas" aria-label="虫眼鏡で紙を焼く" aria-describedby="canvas-help" tabindex="0"></canvas>
+      <div id="focus-meter" hidden>
+        <span>穴</span><i><b id="hole-fill"></b></i><span id="hole-value"></span>
+        <span id="heat-label">熱</span><i><b id="heat-fill"></b></i><span id="heat-value"></span>
+      </div>
+      <span class="sr-only" id="canvas-help">矢印キーで移動し，スペースキーを押して照射。Esc で一時停止。</span>
+    </div>
+    <div class="panel">
+      <section id="start-overlay">
+        <p class="kicker">STAGE <span id="stage-index"></span></p>
+        <h1 id="stage-name"></h1>
+        <div id="stage-list" role="group" aria-label="お題を選ぶ"></div>
+        <table class="history" aria-label="選んだお題の直近の記録">
+          <thead><tr><th scope="col">記録</th><th scope="col">結果</th><th scope="col">切り抜き</th><th scope="col">一致度</th><th scope="col">きれいさ</th><th scope="col">コイン</th></tr></thead>
+          <tbody id="history-rows"></tbody>
+        </table>
+        <p id="scene-instruction">光の点を動かして，点線をなぞろう。<br>太陽が動くと，光の点もずれるよ。</p>
+        <button class="primary" id="start-button" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v14l12-7Z" fill="currentColor"/></svg>スタート</button>
+      </section>
+      <section id="playing" hidden>
+        <div class="timer"><strong id="time-label"></strong><button id="pause-button" aria-label="一時停止"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button></div>
+        <div class="sunlight"><span id="sun-state"></span><span class="track"><i id="sun-bar"></i></span><span id="speed"></span></div>
+        <div class="progress">切り抜き <strong id="progress-label"></strong></div>
+        <div class="track goal"><i id="progress-bar"></i></div>
+        <p id="goal"></p>
+        <button id="finish-button" class="primary">判定する</button>
+      </section>
+      <section id="pause-overlay" hidden>
+        <h2>一時停止</h2>
+        <p id="equipped-name"></p>
+        <button id="resume-button" class="primary">続ける</button>
+        <button id="restart-button" class="quiet">お題選択に戻る</button>
+      </section>
+      <section id="result-overlay" hidden>
+        <p id="result-kicker" class="kicker"></p>
+        <h2 id="result-title"></h2>
+        <div class="stats"><div>一致度<strong id="result-match"></strong></div><div>きれいさ<strong id="result-clean"></strong></div><div>コイン<strong id="result-coins"></strong></div></div>
+        <p id="result-description"></p>
+        <button id="result-button" class="primary"></button>
+        <button id="retry-result-button">もう一度</button>
+        <button id="choose" class="quiet">お題選択に戻る</button>
+      </section>
+    </div>
+  </main>
+  <dialog id="shop-dialog" aria-labelledby="shop-title">
+    <div class="shop-shell">
+      <div class="shop-header"><h2 id="shop-title">レンズ</h2><span class="wallet"><i></i><strong id="shop-wallet"></strong><span class="sr-only">コイン</span></span><button id="shop-close" aria-label="閉じる">×</button></div>
+      <div id="shop-list"></div>
+    </div>
+  </dialog>
+  <noscript>JavaScript を有効にしてください。</noscript>
+  <script type="module" src="./game.js?v=16"></script>
+</body>
+</html>
