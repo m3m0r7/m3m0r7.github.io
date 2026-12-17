@@ -1,6 +1,6 @@
 import { daylight, CLOUD_SHAPE } from "./daylight.mjs?v=9";
 import * as THREE from "three";
-import { STAGES, LENSES, STORAGE_KEY, normalizeProgress, scorePaper, HOLE, COOL_SECONDS, MAX_COINS, recordAttempt, SCORCH_WARMTH, remainingWarmth, HEAT_RADIUS, surroundingWarmth, expose } from "./rules.mjs?v=15";
+import { STAGES, LENSES, judgeCut, MAX_CUT_BONUS, COMBO_TIMEOUT, STORAGE_KEY, normalizeProgress, scorePaper, HOLE, COOL_SECONDS, MAX_COINS, recordAttempt, SCORCH_WARMTH, remainingWarmth, HEAT_RADIUS, surroundingWarmth, expose } from "./rules.mjs?v=17";
 
 const $ = (id) => document.getElementById(id);
 const SIZE = 256;
@@ -37,7 +37,10 @@ const lastLit = new Float32Array(SIZE * SIZE);
 let lastExposure = -Infinity;
 const gauge = $("focus-meter");
 let char = new Float32Array(SIZE * SIZE);
-let targetMask, nearMask, basePixels, parts;
+let targetMask, nearMask, centerMask, innerMask, basePixels, parts;
+let lastCut;
+const maxRadius = Math.max(...LENSES.map(lens => lens.radius));
+const maxPower = Math.max(...LENSES.map(lens => lens.power));
 let cursor = new THREE.Vector3(0, 0.15, 0);
 let spot = new THREE.Vector3(0, 0.15, 0);
 let currentLens;
@@ -133,9 +136,27 @@ function makeHandle(id) {
       [.60, .105, violet], [.91, .092, 0x422aa2], [.96, .115, mint],
       [1.02, .115, 0x088fc3], [1.10, .13, mint], [1.22, 0],
     ],
+    needle: [
+      [.30, .045, silver], [.51, .038, 0x10489f], [.57, .078, 0x1f8ded],
+      [.65, .045, 0x10489f], [1.03, .056, silver], [1.11, .08, 0x23c9ff], [1.23, 0],
+    ],
+    coral: [
+      [.30, .06, gold], [.43, .078, 0xf03c49],
+      ...[.50, .66, .82].flatMap(y => [[y, .14, 0xff6964], [y + .08, .09, 0xc02442]]),
+      [.98, .13, gold], [1.02, .116, 0xf55767], [1.08, .102, 0xff8182], [1.14, 0],
+    ],
+    comet: [
+      [.30, .053, navy], [.50, .076, mint], [.54, .09, 0x008477],
+      [.89, .105, mint], [.94, .12, 0x006464], [1.04, .15, mint], [1.23, 0],
+    ],
+    eclipse: [
+      [.30, .05, gold], [.43, .061, 0x261942], [.49, .118, gold],
+      [.53, .118, 0x49236a], [.76, .075, 0x241336], [.98, .13, gold],
+      [1.04, .13, 0x49236a], [1.12, .093, 0x341445], [1.15, 0],
+    ],
   };
   const profile = profiles[id];
-  const facets = id === "prism" ? 6 : 24;
+  const facets = ({ prism: 6, comet: 5, eclipse: 8 })[id] ?? 24;
   const geometry = new THREE.LatheGeometry(profile.map(([y, r]) => new THREE.Vector2(r, y)), facets).toNonIndexed();
   // 区間ごとに頂点を分け，金属の帯とグリップの境界をくっきり描く。
   const colors = new Float32Array(geometry.attributes.position.count * 3);
@@ -147,8 +168,8 @@ function makeHandle(id) {
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   const material = new THREE.MeshStandardMaterial({
-    vertexColors: true, flatShading: id === "prism",
-    metalness: id === "fine" ? .52 : .14, roughness: id === "warm" ? .65 : .32,
+    vertexColors: true, flatShading: facets < 24,
+    metalness: ["fine", "needle", "eclipse"].includes(id) ? .52 : .14, roughness: id === "warm" ? .65 : .32,
   });
   const grip = new THREE.Mesh(geometry, material);
   grip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 1).normalize());
@@ -217,6 +238,11 @@ function buildPaper() {
   const { lineScale = 1 } = stage;
   const path = new Path2D(stagePath(stage));
   targetMask = maskFor(path, 14 * lineScale);
+  centerMask = maskFor(path, 3.5 * lineScale);
+  innerMask = maskFor(path, 9 * lineScale);
+  lastCut = { time: -Infinity, x: -Infinity, y: -Infinity, combo: 0, bonus: 0 };
+  $("cut-bonus").textContent = "+0";
+  $("combo").textContent = "";
   nearMask = maskFor(path, 31 * lineScale);
   parts = (stage.sections ?? stage.face ?? []).map(part => {
     const mask = maskFor(new Path2D(part), 14 * lineScale);
@@ -360,6 +386,31 @@ function showGauge(lit) {
 
 }
 
+function endCombo() {
+  if (lastCut) lastCut.combo = 0;
+  $("combo").textContent = "";
+}
+
+function showCut(cut) {
+  lastCut = cut;
+  $("combo").textContent = cut.combo + " 連続";
+  $("cut-bonus").textContent = cut.bonus === MAX_CUT_BONUS ? "+" + cut.bonus + " MAX" : "+" + cut.bonus;
+  const label = $("cut-grade");
+  const point = spot.clone().project(camera);
+  label.style.left = Math.max(74, Math.min(canvas.clientWidth - 74, (point.x + 1) * canvas.clientWidth / 2)) + "px";
+  const top = (1 - point.y) * canvas.clientHeight / 2;
+  label.style.top = (top < 76 ? top + 36 : top - 74) + "px";
+  label.dataset.grade = cut.grade;
+  label.textContent = cut.grade + (cut.earned ? ` +${cut.earned}` : "");
+  label.hidden = false;
+  label.getAnimations().forEach(animation => animation.cancel());
+  const rise = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 14;
+  label.animate([
+    {opacity: 1, offset: 0}, {opacity: 1, offset: .68},
+    {opacity: 0, transform: `translateY(-${rise}px)`},
+  ], {duration: 440});
+}
+
 function burn(dt) {
   const px = (spot.x / PAPER_SIZE + .5) * SIZE;
   const py = (spot.z / PAPER_SIZE + .5) * SIZE;
@@ -368,8 +419,10 @@ function burn(dt) {
   const input = dt * currentLens.power * sunStrength / Math.sqrt(lineScale);
   // 更新前の中心温度を固定し，同じフレーム内で熱が連鎖しないようにする。
   const centerIndex = Math.round(py) * SIZE + Math.round(px);
+  if (lastCut.combo && !targetMask[centerIndex]) endCombo();
   const center = currentWarmth(centerIndex, dt);
   const reach = radius * HEAT_RADIUS;
+  let fresh = false, scorched = 0, illuminated = 0;
   const minX = Math.max(0, Math.floor(px - reach)), maxX = Math.min(SIZE - 1, Math.ceil(px + reach));
   const minY = Math.max(0, Math.floor(py - reach)), maxY = Math.min(SIZE - 1, Math.ceil(py + reach));
   for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
@@ -384,14 +437,29 @@ function burn(dt) {
       }
       continue;
     }
+    illuminated++;
     const previous = damage[i];
+    if (previous > 1.75 || (!nearMask[i] && previous >= .2)) scorched++;
     const energy = input * (1 - distance * .54);
     const result = expose(previous, currentWarmth(i, dt), energy, center, distance);
     damage[i] = result.damage;
     warmth[i] = result.warmth;
     lastLit[i] = timeLeft;
-    if (previous < HOLE && damage[i] >= HOLE) markChar(x, y, .75);
+    if (previous < HOLE && damage[i] >= HOLE) {
+      if (targetMask[i]) fresh = true;
+      markChar(x, y, .75);
+    }
     else if (previous >= 1.4 && damage[i] > previous) markChar(x, y, dt * .5);
+  }
+  if (fresh) {
+    // 太陽の移動だけでは判定を繰り返さないよう，入力位置の変化も見る。
+    const cut = judgeCut(lastCut, {
+      time: STAGES[stageIndex].seconds - timeLeft,
+      x: cursor.x * SIZE / PAPER_SIZE, y: cursor.z * SIZE / PAPER_SIZE, scale: lineScale,
+      fresh, onLine: targetMask[centerIndex], centered: centerMask[centerIndex],
+      nearCenter: innerMask[centerIndex], scorch: scorched / illuminated,
+    });
+    if (cut) showCut(cut);
   }
   smokeClock += dt;
   if (smokeClock > .17 && damage[centerIndex] > .18) {
@@ -414,6 +482,7 @@ function markChar(x, y, amount) {
 }
 
 function stopExposure() {
+  endCombo();
   if (pointerBurn || keyboardBurn) cursor.copy(spot);
   preview.visible = pointerBurn = keyboardBurn = false;
   smokeClock = 0;
@@ -520,6 +589,7 @@ function updateStageUI() {
 function showMode(next) {
   mode = document.body.dataset.mode = next;
   gauge.hidden = true;
+  $("cut-grade").hidden = true;
   stopExposure();
   $("start-overlay").hidden = mode !== "ready";
   $("playing").hidden = mode !== "playing";
@@ -590,12 +660,12 @@ function resumeStage() {
 function finishStage() {
   if (mode !== "playing") return;
   paintPaper();
-  const result = scorePaper(damage, targetMask, nearMask, timeLeft, stageIndex, parts);
+  const result = scorePaper(damage, targetMask, nearMask, timeLeft, stageIndex, parts, lastCut.bonus);
   progress = recordAttempt(progress, stageIndex, result);
   $("result-kicker").textContent = result.cleared ? "STAGE CLEAR" : "TRY AGAIN";
   $("result-title").textContent = result.cleared ? (stageIndex === STAGES.length - 1 ? "全ステージ制覇！" : "きれいに焼けた！") : timeLeft <= 0 ? "時間切れ" : "あと一歩！";
   $("result-description").textContent = result.cleared
-    ? `基本 ${result.base} · 形 ${result.shapeBonus} · 焦げなし ${result.cleanBonus} · 時間 ${result.timeBonus} コイン`
+    ? `基本 ${result.base} · 形 ${result.shapeBonus} · 焦げなし ${result.cleanBonus} · 時間 ${result.timeBonus}\n判定 +${result.cutBonus} コイン`
     : result.missingParts ? `${result.nextPart}の線を ${result.partPercent}% 以上焼こう。残り ${result.missingParts} か所。`
     : result.coverage < .7 ? `切り抜き ${Math.floor(result.coverage * 100)}%。点線の 70% 以上を焼こう。` : "線の外に穴が多すぎたよ。点線に光を合わせよう。";
   $("result-match").textContent = `${result.match}%`;
@@ -617,6 +687,7 @@ function updateHud() {
   $("finish-button").classList.toggle("ready", score.cleared);
   $("sun-bar").style.width = `${sunStrength / 1.25 * 100}%`;
   const duration = STAGES[stageIndex].seconds;
+  if (lastCut.combo && duration - timeLeft - lastCut.time >= COMBO_TIMEOUT) endCombo();
   const soon = daylight(duration - timeLeft + 2, duration);
   const direction = sky.east > .3 ? "東" : sky.east < -.3 ? "西" : "南";
   const weather = sky.shade > .72 ? "雲の中" : sky.shade > .1 ? "薄曇り" : "晴れ";
@@ -640,7 +711,7 @@ function renderShop() {
     const name = document.createElement("strong"); name.textContent = lens.name;
     const detail = document.createElement("p"); detail.textContent = lens.detail;
     const specs = document.createElement("div"); specs.className = "shop-specs";
-    for (const [label, value] of [["焦点の幅", lens.radius / 11], ["火力", lens.power / 1.55]]) {
+    for (const [label, value] of [["焦点の幅", lens.radius / maxRadius], ["火力", lens.power / maxPower]]) {
       const line = document.createElement("span"); line.textContent = label;
       const track = document.createElement("i");
       const fill = document.createElement("b"); fill.style.width = `${Math.round(value * 100)}%`;
@@ -700,7 +771,7 @@ $("choose").addEventListener("click", prepareStage);
 $("retry-result-button").addEventListener("click", () => { prepareStage(); startStage(); });
 $("result-button").addEventListener("click", () => { stageIndex = stageIndex === STAGES.length - 1 ? 0 : stageIndex + 1; progress.selected = stageIndex; save(); prepareStage(); });
 const shop = $("shop-dialog");
-function openShop() { stopExposure(); renderShop(); shop.showModal(); }
+function openShop() { stopExposure(); $("cut-grade").hidden = true; renderShop(); shop.showModal(); }
 $("shop-button").addEventListener("click", openShop);
 shop.addEventListener("close", () => { if (mode === "playing") canvas.focus({preventScroll:true}); });
 $("shop-close").addEventListener("click", () => shop.close());

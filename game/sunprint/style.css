@@ -76,6 +76,7 @@ h1,h2 { margin:4px 0 24px; font-weight:900; line-height:1.22; letter-spacing:-.0
 .goal:after { content:""; position:absolute; left:70%; top:-3px; bottom:-3px; width:3px; background:var(--ink) }
 .progress strong,.stats strong { display:block; font-size:28px }
 #goal,#result-description { font-size:14px; margin:12px 0 24px }
+#result-description { white-space:pre-line }
 #finish-button.ready { background:#ffbe1c; color:var(--ink); box-shadow:0 5px #da8b00 }
 .stats { font-size:13px }
 dialog { width:min(94%,520px); border:none; padding:0; border-radius:26px; color:inherit; background:#f4faff }
@@ -232,9 +233,31 @@ body:is([data-mode=playing],[data-mode=paused]) header a { margin-right:0 }
   body[data-mode=ready] #scene-wrap { max-height:max(120px,calc(100svh - 482px)) }
 }
 @media (max-width:580px) and (max-height:620px) {
+  body[data-mode=result] #scene-wrap { max-height:max(155px,calc(100svh - 399px)) }
   #start-overlay .kicker { font-size:10px }
   #start-overlay #stage-name { font-size:22px; margin-bottom:5px }
   #start-overlay #stage-list { row-gap:5px }
   #start-overlay .history { margin-top:6px }
   #start-button { min-height:44px }
+}
+.bonus { display:grid; justify-items:end; margin-left:auto; margin-right:14px; line-height:1.35; font-size:14px }
+#cut-bonus { color:#103eaa }
+#combo { font-size:17px; font-weight:900 }
+#cut-grade {
+  position:absolute; pointer-events:none; user-select:none; translate:-50% 0;
+  font-size:clamp(17px,2vw,26px); line-height:1.25; letter-spacing:-.035em;
+  font-weight:1000; font-style:italic; white-space:nowrap; color:white;
+  -webkit-text-stroke:4px var(--ink); paint-order:stroke fill;
+  text-shadow:0 3px 0 var(--ink); opacity:0;
+}
+#cut-grade[data-grade="GREAT"] { color:#85fff0 }
+#cut-grade[data-grade="BEAUTIFUL"] { color:#ffe35c }
+#shop-dialog { max-height:90svh; overflow-y:auto; overscroll-behavior:contain }
+.shop-shell { padding-top:0 }
+.shop-header { position:sticky; top:0; z-index:1; padding:12px 0; margin-bottom:0; background:#f4faff }
+.shop-item button { flex-shrink:0 }
+@media(max-width:355px) {
+  .shop-item strong { font-size:14px }
+  .bonus { margin-right:9px; font-size:12px }
+  #combo { font-size:15px }
 }

@@ -75,9 +75,30 @@ export const LENSES = Object.freeze([
   { id: "fine", name: "精密レンズ", detail: "細い焦点 / くっきりした輪郭", price: 120, power: 1.15, radius: 6.5, color: 0x9daeb7 },
   { id: "warm", name: "陽だまりレンズ", detail: "広い焦点 / やさしい火力", price: 320, power: 0.85, radius: 11, color: 0xd3a365 },
   { id: "prism", name: "プリズムレンズ", detail: "細い焦点 / 強い火力", price: 580, power: 1.55, radius: 7.5, color: 0x7d9b91 },
+  { id: "needle", name: "針先レンズ", detail: "極細の焦点 / 細部の仕上げに", price: 740, power: 1.72, radius: 5.6, color: 0x488ccd },
+  { id: "coral", name: "珊瑚レンズ", detail: "広めの焦点 / 太い線を一気に", price: 920, power: 1.32, radius: 10, color: 0xf06b63 },
+  { id: "comet", name: "彗星レンズ", detail: "標準の焦点 / 速い動きに", price: 1240, power: 1.88, radius: 8.5, color: 0x44bfb2 },
+  { id: "eclipse", name: "日食レンズ", detail: "細い焦点 / 最高の火力", price: 1580, power: 2.1, radius: 6.8, color: 0x735296 },
 ]);
 
 export const STORAGE_KEY = "sunprint:progress:v1";
+
+export const MAX_CUT_BONUS = 60;
+export const COMBO_TIMEOUT = .85;
+
+// 初めて貫通した線上だけを対象に，直前と同じ位置や短い間隔の重複を除く。
+export function judgeCut(previous, {time, x, y, scale, fresh, onLine, centered, nearCenter, scorch}) {
+  if (!fresh || !onLine) return null;
+  const gap = time - previous.time;
+  if (gap < .28 || Math.hypot(x - previous.x, y - previous.y) < 3 * scale) return null;
+  const points = centered && scorch < .08 ? 2 : nearCenter && scorch < .28 ? 1 : 0;
+  const earned = Math.min(MAX_CUT_BONUS - previous.bonus, points);
+  return {
+    time, x, y, grade: ["GOOD", "GREAT", "BEAUTIFUL"][points],
+    combo: gap < COMBO_TIMEOUT ? previous.combo + 1 : 1,
+    earned, bonus: previous.bonus + earned,
+  };
+}
 
 export const MAX_COINS = 999_999_999;
 
@@ -91,7 +112,7 @@ function normalizeHistory(value) {
     const rows = value?.[stage.shape];
     if (!Array.isArray(rows)) continue;
     const valid = [];
-    const maxReward = 50 + index * 30 + 50 + 30 + Math.round(stage.seconds / 4);
+    const maxReward = 50 + index * 30 + 50 + 30 + Math.round(stage.seconds / 4) + MAX_CUT_BONUS;
     for (const row of rows) {
       if (typeof row?.cleared !== "boolean") continue;
       const { cleared, coverage, match, clean, coins } = row;
@@ -172,7 +193,7 @@ export function expose(damage, warmth, energy, center = 0, distance = 0) {
   };
 }
 
-export function scorePaper(damage, targetMask, nearMask, secondsLeft, stageIndex, parts = []) {
+export function scorePaper(damage, targetMask, nearMask, secondsLeft, stageIndex, parts = [], bonus = 0) {
   let targets = 0, targetHoles = 0, strayHoles = 0, strayScorch = 0, overburn = 0;
   for (let i = 0; i < damage.length; i++) {
     const target = targetMask[i] > 0;
@@ -201,5 +222,6 @@ export function scorePaper(damage, targetMask, nearMask, secondsLeft, stageIndex
   const shapeBonus = cleared ? Math.round(match * 0.5) : 0;
   const cleanBonus = cleared ? Math.round(clean * 0.3) : 0;
   const timeBonus = cleared ? Math.round(Math.max(0, secondsLeft) * 0.25) : 0;
-  return { coverage, precision, match, clean, missingParts, nextPart: missing[0], partPercent, cleared, base, shapeBonus, cleanBonus, timeBonus, coins: base + shapeBonus + cleanBonus + timeBonus };
+  const cutBonus = cleared && Number.isInteger(bonus) ? Math.min(MAX_CUT_BONUS, Math.max(0, bonus)) : 0;
+  return { coverage, precision, match, clean, missingParts, nextPart: missing[0], partPercent, cleared, base, shapeBonus, cleanBonus, timeBonus, cutBonus, coins: base + shapeBonus + cleanBonus + timeBonus + cutBonus };
 }

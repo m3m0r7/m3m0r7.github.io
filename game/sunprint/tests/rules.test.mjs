@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAGES, MAX_COINS, creditCoins, recordAttempt, HOLE, COOL_SECONDS, remainingWarmth, HEAT_RADIUS, surroundingWarmth, expose, normalizeProgress, scorePaper } from "../rules.mjs";
+import { STAGES, MAX_CUT_BONUS, judgeCut, MAX_COINS, creditCoins, recordAttempt, HOLE, COOL_SECONDS, remainingWarmth, HEAT_RADIUS, surroundingWarmth, expose, normalizeProgress, scorePaper } from "../rules.mjs";
 
 test("目標を十分に抜いた時だけ報酬を与える", () => {
   const target = Uint8Array.from([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
@@ -84,7 +84,7 @@ test("デバッグの全解禁と所持金上限は再読込・報酬加算で�
   const debug = normalizeProgress({ debug: true, selected: 4, equipped: "fine" });
   assert.equal(debug.coins, MAX_COINS);
   assert.equal(debug.unlocked, STAGES.length - 1);
-  assert.deepEqual(debug.owned, ["starter", "fine", "warm", "prism"]);
+  assert.deepEqual(debug.owned, ["starter", "fine", "warm", "prism", "needle", "coral", "comet", "eclipse"]);
   assert.equal(debug.equipped, "fine");
   assert.equal(debug.selected, 4);
   assert.deepEqual(normalizeProgress(JSON.parse(JSON.stringify(debug))), debug);
@@ -180,4 +180,37 @@ test("壊れた履歴や未定義のお題は除外し，既存の残高・装�
   const malformed = [null, {}, { ...row, match: "33" }, { ...row, clean: -1 }, { ...row, coverage: 101 }, { ...row, coins: 1 }, { ...row, cleared: true }];
   const history = { unknown: [row], circle: [...malformed, { ...row, extra: true }, row, row], star: "bad" };
   assert.deepEqual(normalizeProgress({ ...old, history }), { ...old, history: { circle: [row, row] } });
+});
+
+test("新しい貫通だけを判定し，中心からの距離と周囲の焦げで加点を変える", () => {
+  const previous = { time: 1, x: 0, y: 0, bonus: 4, combo: 3 };
+  const check = changes => judgeCut(previous, {
+    time: 1.3, x: 4, y: 0, scale: 1, fresh: true, onLine: true, centered: true, nearCenter: true, scorch: 0,
+    ...changes,
+  });
+  for (const condition of [{ fresh: false }, { onLine: false }, { time: 1.1 }, { x: 0 }, { x: 2 }]) {
+    assert.equal(check(condition), null);
+  }
+  assert.deepEqual(check({}), { time: 1.3, x: 4, y: 0, grade: "BEAUTIFUL", combo: 4, earned: 2, bonus: 6 });
+  assert.equal(check({ x: 2, scale: .48 }).grade, "BEAUTIFUL");
+  assert.equal(check({ centered: false }).grade, "GREAT");
+  assert.equal(check({ scorch: .1 }).bonus, 5);
+  assert.equal(check({ centered: false, nearCenter: false }).grade, "GOOD");
+  assert.equal(check({ scorch: .3 }).bonus, 4);
+  assert.equal(check({ time: 2 }).combo, 1);
+  previous.bonus = MAX_CUT_BONUS - 1;
+  assert.equal(check({}).earned, 1);
+  previous.bonus++;
+  assert.equal(check({}).earned, 0);
+});
+
+test("判定ボーナスはクリア時に上限まで加算し，実際の獲得額を再読込後も保つ", () => {
+  const score = damage => scorePaper([damage], [1], [1], STAGES[0].seconds, 0, [], 999);
+  assert.equal(score(0).coins, 0);
+  const perfect = score(HOLE);
+  assert.equal(perfect.cutBonus, MAX_CUT_BONUS);
+  const saved = recordAttempt(normalizeProgress({}), 0, perfect);
+  assert.equal(saved.history.circle[0].coins, 130 + Math.round(STAGES[0].seconds / 4) + MAX_CUT_BONUS);
+  assert.deepEqual(normalizeProgress(saved), saved);
+  assert.equal(recordAttempt({ ...saved, coins: MAX_COINS - 3 }, 0, perfect).history.circle[0].coins, 3);
 });

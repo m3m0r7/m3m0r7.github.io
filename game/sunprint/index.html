@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,700;0,900;1,1000&amp;family=Noto+Sans+JP:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css?v=15">
+  <link rel="stylesheet" href="./style.css?v=17">
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.167.1/build/three.module.js"}}</script>
 </head>
 <body>
@@ -46,6 +46,7 @@
   <main>
     <div id="scene-wrap">
       <canvas id="game-canvas" aria-label="虫眼鏡で紙を焼く" aria-describedby="canvas-help" tabindex="0"></canvas>
+      <span id="cut-grade" aria-hidden="true" hidden></span>
       <div id="focus-meter" hidden>
         <span>穴</span><i><b id="hole-fill"></b></i><span id="hole-value"></span>
         <span id="heat-label">熱</span><i><b id="heat-fill"></b></i><span id="heat-value"></span>
@@ -65,7 +66,7 @@
         <button class="primary" id="start-button" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v14l12-7Z" fill="currentColor"/></svg>スタート</button>
       </section>
       <section id="playing" hidden>
-        <div class="timer"><strong id="time-label"></strong><button id="pause-button" aria-label="一時停止"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button></div>
+        <div class="timer"><strong id="time-label"></strong><div class="bonus"><span id="combo"></span><span>判定 <b id="cut-bonus">+0</b></span></div><button id="pause-button" aria-label="一時停止"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button></div>
         <div class="sunlight"><span id="sun-state"></span><span class="track"><i id="sun-bar"></i></span><span id="speed"></span></div>
         <div class="progress">切り抜き <strong id="progress-label"></strong></div>
         <div class="track goal"><i id="progress-bar"></i></div>
@@ -96,6 +97,6 @@
     </div>
   </dialog>
   <noscript>JavaScript を有効にしてください。</noscript>
-  <script type="module" src="./game.js?v=16"></script>
+  <script type="module" src="./game.js?v=17"></script>
 </body>
 </html>
